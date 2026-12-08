@@ -9280,6 +9280,46 @@ async fn registry_wheel_size_is_advisory() -> Result<()> {
     Ok(())
 }
 
+/// A wheel missing `RECORD` is invalid even if uv could read its metadata.
+#[test]
+fn reject_wheel_without_record() -> Result<()> {
+    let context = uv_test::test_context!("3.12");
+    let wheel = context.temp_dir.child("foo-0.1.0-py3-none-any.whl");
+    let mut writer = ZipFileWriter::new(Vec::new());
+    for (name, contents) in [
+        (
+            "foo-0.1.0.dist-info/METADATA",
+            indoc! {"
+                Metadata-Version: 2.1
+                Name: foo
+                Version: 0.1.0
+            "},
+        ),
+        (
+            "foo-0.1.0.dist-info/WHEEL",
+            indoc! {"
+                Wheel-Version: 1.0
+                Root-Is-Purelib: true
+                Tag: py3-none-any
+            "},
+        ),
+    ] {
+        let entry = ZipEntryBuilder::new(name.into(), Compression::Stored);
+        block_on(writer.write_entry_whole(entry, contents.as_bytes()))?;
+    }
+    wheel.write_binary(&block_on(writer.close())?)?;
+
+    uv_snapshot!(context.filters(), context.pip_install().arg(wheel.path()), @"
+    exit_code: 1 (failure)
+    ----- stderr -----
+    Resolved 1 package in [TIME]
+    error: Failed to read `foo @ file://[TEMP_DIR]/foo-0.1.0-py3-none-any.whl`
+      cause: The wheel is invalid: Missing `RECORD` file in `foo-0.1.0.dist-info`
+    ");
+
+    Ok(())
+}
+
 /// Reject a wheel with multiple `.dist-info` directories when PEP 658 metadata bypasses
 /// reading metadata from the wheel archive.
 #[tokio::test]
@@ -16583,7 +16623,7 @@ fn reserved_script_name() -> Result<()> {
     )?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg("."), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16721,7 +16761,7 @@ fn reject_reserved_wheel_data_script_name() -> Result<()> {
             fs_err::write(&wheel, block_on(writer.close())?)?;
 
             uv_snapshot!(context.filters(), context.pip_install().arg(&wheel), @"
-        exit_code: 2 (failure)
+        exit_code: 1 (failure)
         ----- stderr -----
         Resolved 1 package in [TIME]
         Prepared 1 package in [TIME]
@@ -16806,7 +16846,7 @@ fn reject_wheel_entrypoint_paths() -> Result<()> {
     )?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16827,7 +16867,7 @@ fn reject_normalized_reserved_wheel_entrypoint_name() -> Result<()> {
         repacked_wheel_with_entrypoint(&context, "console_scripts", "nested/../python")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16845,7 +16885,7 @@ fn reject_case_variant_reserved_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "Python")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16857,7 +16897,7 @@ fn reject_case_variant_reserved_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "Python.PY")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16869,7 +16909,7 @@ fn reject_case_variant_reserved_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "python.Py")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16887,7 +16927,7 @@ fn reject_normalized_reserved_gui_wheel_entrypoint_name() -> Result<()> {
         repacked_wheel_with_entrypoint(&context, "gui_scripts", "nested/../python")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16906,7 +16946,7 @@ fn reject_free_threaded_python_wheel_entrypoint_name() -> Result<()> {
         repacked_wheel_with_entrypoint(&context, "console_scripts", "python3.13t")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16925,7 +16965,7 @@ fn reject_windowed_free_threaded_python_wheel_entrypoint_name() -> Result<()> {
         repacked_wheel_with_entrypoint(&context, "console_scripts", "pythonw3.13t")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16943,7 +16983,7 @@ fn reject_windows_rewritten_python_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "python.py")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16962,7 +17002,7 @@ fn reject_windows_rewritten_free_threaded_python_wheel_entrypoint_name() -> Resu
         repacked_wheel_with_entrypoint(&context, "console_scripts", "pythonw3.13t.py")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16980,7 +17020,7 @@ fn reject_pypy_major_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "pypy3")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
@@ -16998,7 +17038,7 @@ fn reject_windows_rewritten_pypy_wheel_entrypoint_name() -> Result<()> {
     let repacked_wheel = repacked_wheel_with_entrypoint(&context, "console_scripts", "pypy.py")?;
 
     uv_snapshot!(context.filters(), context.pip_install().arg(&repacked_wheel), @"
-    exit_code: 2 (failure)
+    exit_code: 1 (failure)
     ----- stderr -----
     Resolved 1 package in [TIME]
     Prepared 1 package in [TIME]
